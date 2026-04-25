@@ -7,18 +7,40 @@ import {
   TouchableOpacity,
   ScrollView,
   ActivityIndicator,
-  Image
+  Image,
+  StatusBar,
 } from 'react-native'
-import { useRouter } from 'expo-router'
-import { addSupplement } from '../services/supplements/supplement-service'
+import { Stack, useRouter } from 'expo-router'
+import { LinearGradient } from 'expo-linear-gradient'
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons'
 import * as ImagePicker from 'expo-image-picker'
 import * as FileSystem from 'expo-file-system/legacy'
 import { manipulateAsync, SaveFormat } from 'expo-image-manipulator'
+
+import { addSupplement } from '../services/supplements/supplement-service'
 import { analyzeSupplementLabel } from '../services/supplements/gemini-supplement-service'
 import { getSupplementSuggestion } from '../services/supplements/supplement-suggestions'
+import useCustomAlert from '../hooks/useCustomAlert'
+import DateTimePicker from '@react-native-community/datetimepicker'
+
+function cleanInstructions(text: string | null) {
+  if (!text) return ''
+
+  const lower = text.toLowerCase()
+
+  if (
+    lower.includes('dietary supplement') ||
+    lower.includes('suplemento alimentar')
+  ) {
+    return ''
+  }
+
+  return text
+}
 
 export default function AddSupplementScreen() {
   const router = useRouter()
+  const { showAlert, AlertComponent } = useCustomAlert()
 
   const [name, setName] = useState('')
   const [brand, setBrand] = useState('')
@@ -27,274 +49,603 @@ export default function AddSupplementScreen() {
   const [dosageUnit, setDosageUnit] = useState('mg')
   const [servingSize, setServingSize] = useState('')
   const [instructions, setInstructions] = useState('')
-  const [reminderTime, setReminderTime] = useState('09:00')
-  const [loading, setLoading] = useState(false)
+  const [reminderTime, setReminderTime] = useState('')
+  const [showTimePicker, setShowTimePicker] = useState(false)
+  const [containerQuantity, setContainerQuantity] = useState('')
   const [photoBase64, setPhotoBase64] = useState('')
-  const [analyzing, setAnalyzing] = useState(false)
   const [confidence, setConfidence] = useState<number | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [analyzing, setAnalyzing] = useState(false)
 
-const analyzeImageUri = async (uri: string) => {
-  try {
-    setAnalyzing(true)
+  const [activeIngredients, setActiveIngredients] = useState<
+    { name: string; amount: number | null; unit: string | null }[]
+  >([])
 
-    const manipResult = await manipulateAsync(
-      uri,
-      [{ resize: { width: 1200 } }],
-      { compress: 0.9, format: SaveFormat.JPEG }
-    )
+  const analyzeImageUri = async (uri: string) => {
+    try {
+      setAnalyzing(true)
 
-    const base64 = await FileSystem.readAsStringAsync(manipResult.uri, {
-      encoding: 'base64',
+      const manipResult = await manipulateAsync(
+        uri,
+        [{ resize: { width: 1200 } }],
+        { compress: 0.9, format: SaveFormat.JPEG }
+      )
+
+      const base64 = await FileSystem.readAsStringAsync(manipResult.uri, {
+        encoding: 'base64',
+      })
+
+      setPhotoBase64(base64)
+
+      const analysis = await analyzeSupplementLabel(base64)
+
+      setName(analysis.name ?? '')
+      setBrand(analysis.brand ?? '')
+      setMainIngredient(analysis.mainIngredient ?? '')
+      setDosageAmount(
+        analysis.dosageAmount !== null && analysis.dosageAmount !== undefined
+          ? String(analysis.dosageAmount)
+          : ''
+      )
+      setDosageUnit(analysis.dosageUnit ?? 'mg')
+      setServingSize(analysis.servingSize ?? '')
+      setContainerQuantity(
+        analysis.containerQuantity !== null &&
+          analysis.containerQuantity !== undefined
+          ? String(analysis.containerQuantity)
+          : ''
+      )
+      setInstructions(cleanInstructions(analysis.instructionsFromLabel))
+      setConfidence(analysis.confidence)
+      setActiveIngredients(analysis.activeIngredients ?? [])
+
+      const suggestion = getSupplementSuggestion({
+        name: analysis.name ?? '',
+        mainIngredient: analysis.mainIngredient ?? '',
+        dosageAmount: analysis.dosageAmount,
+        dosageUnit: analysis.dosageUnit,
+      })
+
+      if (!reminderTime) {
+  setReminderTime(suggestion.reminderTime)
+}
+
+      showAlert(
+        'Sugestão de rotina',
+        suggestion.caution
+          ? `${suggestion.note}\n\n${suggestion.caution}`
+          : suggestion.note,
+        [{ text: 'OK', onPress: () => {} }]
+      )
+
+      if (analysis.confidence < 0.7) {
+        showAlert(
+          'Confirmação recomendada',
+          'A IA não teve muita confiança. Confirma os campos manualmente.',
+          [{ text: 'OK', onPress: () => {} }]
+        )
+      }
+    } catch (error) {
+      console.error('Erro ao analisar imagem:', error)
+      showAlert('Erro', 'Não foi possível analisar a imagem.', [
+        { text: 'OK', onPress: () => {} },
+      ])
+    } finally {
+      setAnalyzing(false)
+    }
+  }
+
+  const handlePickAndAnalyzeImage = async () => {
+    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync()
+
+    if (status !== 'granted') {
+      showAlert('Permissão necessária', 'É necessário acesso à galeria.', [
+        { text: 'OK', onPress: () => {} },
+      ])
+      return
+    }
+
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      allowsEditing: true,
+      aspect: [4, 3],
+      quality: 1,
     })
 
-    setPhotoBase64(base64)
-
-    const analysis = await analyzeSupplementLabel(base64)
-
-    setName(analysis.name ?? '')
-    setBrand(analysis.brand ?? '')
-    setMainIngredient(analysis.mainIngredient ?? '')
-    setDosageAmount(
-      analysis.dosageAmount !== null && analysis.dosageAmount !== undefined
-        ? String(analysis.dosageAmount)
-        : ''
-    )
-    setDosageUnit(analysis.dosageUnit ?? 'mg')
-    setServingSize(analysis.servingSize ?? '')
-    setInstructions(analysis.instructionsFromLabel ?? '')
-    setConfidence(analysis.confidence)
-
-    const suggestion = getSupplementSuggestion({
-  name: analysis.name ?? '',
-  mainIngredient: analysis.mainIngredient ?? '',
-  dosageAmount: analysis.dosageAmount,
-  dosageUnit: analysis.dosageUnit,
-})
-
-setReminderTime(suggestion.reminderTime)
-
-if (suggestion.caution) {
-  alert(`${suggestion.note}\n\n${suggestion.caution}`)
-} else {
-  alert(suggestion.note)
-}
-
-    if (analysis.confidence < 0.7) {
-      alert('A IA não teve muita confiança. Confirma os campos manualmente.')
+    if (!result.canceled && result.assets[0]) {
+      await analyzeImageUri(result.assets[0].uri)
     }
-  } catch (error) {
-    console.error('Erro ao analisar imagem:', error)
-    alert('Não foi possível analisar a imagem.')
-  } finally {
-    setAnalyzing(false)
-  }
-}
-
-const handlePickAndAnalyzeImage = async () => {
-  const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync()
-
-  if (status !== 'granted') {
-    alert('É necessário acesso à galeria.')
-    return
   }
 
-  const result = await ImagePicker.launchImageLibraryAsync({
-    mediaTypes: ImagePicker.MediaTypeOptions.Images,
-    allowsEditing: true,
-    aspect: [4, 3],
-    quality: 1,
-  })
+  const handleTakeAndAnalyzePhoto = async () => {
+    const { status } = await ImagePicker.requestCameraPermissionsAsync()
 
-  if (!result.canceled && result.assets[0]) {
-    await analyzeImageUri(result.assets[0].uri)
+    if (status !== 'granted') {
+      showAlert('Permissão necessária', 'É necessário acesso à câmara.', [
+        { text: 'OK', onPress: () => {} },
+      ])
+      return
+    }
+
+    const result = await ImagePicker.launchCameraAsync({
+      allowsEditing: true,
+      aspect: [4, 3],
+      quality: 1,
+    })
+
+    if (!result.canceled && result.assets[0]) {
+      await analyzeImageUri(result.assets[0].uri)
+    }
   }
-}
 
-const handleTakeAndAnalyzePhoto = async () => {
-  const { status } = await ImagePicker.requestCameraPermissionsAsync()
+  const handleTimeChange = (event: any, selectedDate?: Date) => {
+  setShowTimePicker(false)
 
-  if (status !== 'granted') {
-    alert('É necessário acesso à câmara.')
-    return
-  }
+  if (!selectedDate) return
 
-  const result = await ImagePicker.launchCameraAsync({
-    allowsEditing: true,
-    aspect: [4, 3],
-    quality: 1,
-  })
+  const hours = selectedDate.getHours().toString().padStart(2, '0')
+  const minutes = selectedDate.getMinutes().toString().padStart(2, '0')
 
-  if (!result.canceled && result.assets[0]) {
-    await analyzeImageUri(result.assets[0].uri)
-  }
+  setReminderTime(`${hours}:${minutes}`)
 }
 
   const handleSave = async () => {
-    if (!name.trim()) return
+    if (!name.trim()) {
+      showAlert('Nome em falta', 'Insere pelo menos o nome do suplemento.', [
+        { text: 'OK', onPress: () => {} },
+      ])
+      return
+    }
 
     try {
       setLoading(true)
 
       await addSupplement(
-  {
-        name: name.trim(),
-        brand: brand.trim() || null,
-        main_ingredient: mainIngredient.trim() || null,
-        dosage_amount: dosageAmount ? Number(dosageAmount) : null,
-        dosage_unit: dosageUnit || null,
-        serving_size: servingSize.trim() || null,
-        container_quantity: null,
-        instructions_from_label: instructions.trim() || null,
-        reminder_time: reminderTime,
-        days_of_week: [1, 2, 3, 4, 5, 6, 0],
-        is_active: true,
-      },
-  photoBase64
-)
+        {
+          name: name.trim(),
+          brand: brand.trim() || null,
+          main_ingredient: mainIngredient.trim() || null,
+          dosage_amount: dosageAmount ? Number(dosageAmount) : null,
+          dosage_unit: dosageUnit || null,
+          active_ingredients: activeIngredients,
+          serving_size: servingSize.trim() || null,
+          container_quantity: containerQuantity
+            ? Number(containerQuantity)
+            : null,
+          instructions_from_label: instructions.trim() || null,
+          reminder_time: reminderTime || null,
+          days_of_week: [1, 2, 3, 4, 5, 6, 0],
+          is_active: true,
+        },
+        photoBase64
+      )
 
-      router.replace('/supplements')
+      router.replace('/supplements' as any)
     } catch (error) {
       console.error('Erro ao guardar suplemento:', error)
+      showAlert('Erro', 'Não foi possível guardar o suplemento.', [
+        { text: 'OK', onPress: () => {} },
+      ])
     } finally {
       setLoading(false)
     }
   }
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      <Text style={styles.title}>Adicionar suplemento</Text>
+    <>
+      <Stack.Screen options={{ headerShown: false }} />
+      <StatusBar barStyle="light-content" backgroundColor="#0f172a" />
 
-      <TouchableOpacity
-  style={styles.aiButton}
-  onPress={handleTakeAndAnalyzePhoto}
-  disabled={analyzing}
+      <LinearGradient
+        colors={['#0f172a', '#1e1b4b', '#312e81', '#155e75']}
+        style={styles.gradient}
+      >
+        <ScrollView
+          style={styles.container}
+          contentContainerStyle={styles.content}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+        >
+          <View style={styles.header}>
+            <TouchableOpacity
+              style={styles.backButton}
+              onPress={() => router.back()}
+            >
+              <Ionicons name="arrow-back" size={22} color="white" />
+            </TouchableOpacity>
+
+            <View style={{ flex: 1 }}>
+              <Text style={styles.title}>Adicionar vitamina</Text>
+              <Text style={styles.subtitle}>
+                Usa IA para ler o rótulo ou preenche manualmente.
+              </Text>
+            </View>
+          </View>
+
+          <View style={styles.aiCard}>
+            <View style={styles.aiHeader}>
+              <MaterialCommunityIcons
+                name="robot-outline"
+                size={28}
+                color="#c4b5fd"
+              />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.aiTitle}>Análise inteligente</Text>
+                <Text style={styles.aiSubtitle}>
+                  Tira uma foto ao rótulo e a IA preenche os dados.
+                </Text>
+              </View>
+            </View>
+
+            <TouchableOpacity
+              style={[styles.aiButton, analyzing && styles.disabledButton]}
+              onPress={handleTakeAndAnalyzePhoto}
+              disabled={analyzing}
+            >
+              {analyzing ? (
+                <ActivityIndicator color="white" />
+              ) : (
+                <>
+                  <Ionicons name="camera-outline" size={22} color="white" />
+                  <Text style={styles.aiButtonText}>Tirar foto e analisar</Text>
+                </>
+              )}
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.secondaryButton}
+              onPress={handlePickAndAnalyzeImage}
+              disabled={analyzing}
+            >
+              <Ionicons name="image-outline" size={22} color="white" />
+              <Text style={styles.secondaryButtonText}>Escolher da galeria</Text>
+            </TouchableOpacity>
+          </View>
+
+          {photoBase64 ? (
+            <Image
+              source={{ uri: `data:image/jpeg;base64,${photoBase64}` }}
+              style={styles.previewImage}
+            />
+          ) : null}
+
+          {confidence !== null ? (
+            <View style={styles.confidenceBox}>
+              <Text style={styles.confidenceText}>
+                Confiança IA: {Math.round(confidence * 100)}%
+              </Text>
+            </View>
+          ) : null}
+
+          {activeIngredients.length > 0 ? (
+            <View style={styles.ingredientsBox}>
+              <Text style={styles.ingredientsTitle}>Ingredientes detetados</Text>
+
+              {activeIngredients.map((ingredient, index) => (
+                <Text
+                  key={`${ingredient.name}-${index}`}
+                  style={styles.ingredientText}
+                >
+                  {ingredient.name}
+                  {ingredient.amount ? ` • ${ingredient.amount}` : ''}
+                  {ingredient.unit ? ` ${ingredient.unit}` : ''}
+                </Text>
+              ))}
+            </View>
+          ) : null}
+
+          <View style={styles.formCard}>
+            <Text style={styles.sectionTitle}>Dados do suplemento</Text>
+
+            <TextInput
+              style={styles.input}
+              placeholder="Nome"
+              placeholderTextColor="#94a3b8"
+              value={name}
+              onChangeText={setName}
+            />
+
+            <TextInput
+              style={styles.input}
+              placeholder="Marca"
+              placeholderTextColor="#94a3b8"
+              value={brand}
+              onChangeText={setBrand}
+            />
+
+            <TextInput
+              style={styles.input}
+              placeholder="Ingrediente principal"
+              placeholderTextColor="#94a3b8"
+              value={mainIngredient}
+              onChangeText={setMainIngredient}
+            />
+
+            <View style={styles.row}>
+              <TextInput
+                style={[styles.input, styles.rowInput]}
+                placeholder="Dosagem"
+                placeholderTextColor="#94a3b8"
+                value={dosageAmount}
+                onChangeText={setDosageAmount}
+                keyboardType="numeric"
+              />
+
+              <TextInput
+                style={[styles.input, styles.rowInput]}
+                placeholder="Unidade"
+                placeholderTextColor="#94a3b8"
+                value={dosageUnit}
+                onChangeText={setDosageUnit}
+              />
+            </View>
+
+            <TextInput
+              style={styles.input}
+              placeholder="Tamanho da toma"
+              placeholderTextColor="#94a3b8"
+              value={servingSize}
+              onChangeText={setServingSize}
+            />
+
+            <TouchableOpacity
+  style={styles.timeButton}
+  onPress={() => setShowTimePicker(true)}
 >
-  <Text style={styles.aiButtonText}>
-    {analyzing ? 'A analisar...' : 'Tirar foto e analisar'}
+  <Ionicons name="time-outline" size={20} color="#94a3b8" />
+  <Text style={[styles.timeButtonText, !reminderTime && styles.timePlaceholder]}>
+    {reminderTime || 'Escolher hora do lembrete'}
   </Text>
 </TouchableOpacity>
 
-<TouchableOpacity
-  style={styles.secondaryButton}
-  onPress={handlePickAndAnalyzeImage}
-  disabled={analyzing}
->
-  <Text style={styles.secondaryButtonText}>
-    Escolher da galeria
-  </Text>
-</TouchableOpacity>
-
-{photoBase64 ? (
-  <Image
-    source={{ uri: `data:image/jpeg;base64,${photoBase64}` }}
-    style={styles.previewImage}
+{showTimePicker ? (
+  <DateTimePicker
+    value={new Date()}
+    mode="time"
+    display="default"
+    is24Hour
+    onChange={handleTimeChange}
   />
 ) : null}
 
-{confidence !== null ? (
-  <Text style={styles.confidenceText}>
-    Confiança IA: {Math.round(confidence * 100)}%
-  </Text>
-) : null}
+            <TextInput
+              style={styles.input}
+              placeholder="Quantidade na embalagem"
+              placeholderTextColor="#94a3b8"
+              value={containerQuantity}
+              onChangeText={setContainerQuantity}
+              keyboardType="numeric"
+            />
 
-      <TextInput style={styles.input} placeholder="Nome" placeholderTextColor="#64748b" value={name} onChangeText={setName} />
-      <TextInput style={styles.input} placeholder="Marca" placeholderTextColor="#64748b" value={brand} onChangeText={setBrand} />
-      <TextInput style={styles.input} placeholder="Ingrediente principal" placeholderTextColor="#64748b" value={mainIngredient} onChangeText={setMainIngredient} />
-      <TextInput style={styles.input} placeholder="Dosagem" placeholderTextColor="#64748b" value={dosageAmount} onChangeText={setDosageAmount} keyboardType="numeric" />
-      <TextInput style={styles.input} placeholder="Unidade: mg, mcg, IU..." placeholderTextColor="#64748b" value={dosageUnit} onChangeText={setDosageUnit} />
-      <TextInput style={styles.input} placeholder="Tamanho da toma" placeholderTextColor="#64748b" value={servingSize} onChangeText={setServingSize} />
-      <TextInput style={styles.input} placeholder="Hora: 09:00" placeholderTextColor="#64748b" value={reminderTime} onChangeText={setReminderTime} />
-      <TextInput
-        style={[styles.input, styles.textArea]}
-        placeholder="Instruções do rótulo"
-        placeholderTextColor="#64748b"
-        value={instructions}
-        onChangeText={setInstructions}
-        multiline
-      />
+            <TextInput
+              style={[styles.input, styles.textArea]}
+              placeholder="Instruções do rótulo"
+              placeholderTextColor="#94a3b8"
+              value={instructions}
+              onChangeText={setInstructions}
+              multiline
+            />
 
-      <TouchableOpacity style={styles.button} onPress={handleSave} disabled={loading}>
-        {loading ? <ActivityIndicator color="white" /> : <Text style={styles.buttonText}>Guardar</Text>}
-      </TouchableOpacity>
-    </ScrollView>
+            <TouchableOpacity
+              style={[styles.saveButton, loading && styles.disabledButton]}
+              onPress={handleSave}
+              disabled={loading}
+            >
+              {loading ? (
+                <ActivityIndicator color="white" />
+              ) : (
+                <Text style={styles.saveButtonText}>Guardar suplemento</Text>
+              )}
+            </TouchableOpacity>
+          </View>
+        </ScrollView>
+
+        <AlertComponent />
+      </LinearGradient>
+    </>
   )
 }
 
 const styles = StyleSheet.create({
+  gradient: {
+    flex: 1,
+  },
   container: {
     flex: 1,
-    backgroundColor: '#0f172a',
   },
   content: {
     padding: 20,
-    paddingTop: 60,
+    paddingTop: 58,
+    paddingBottom: 36,
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 24,
+    gap: 14,
+  },
+  backButton: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: 'rgba(255, 255, 255, 0.12)',
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   title: {
     color: 'white',
-    fontSize: 28,
+    fontSize: 30,
+    fontWeight: '900',
+  },
+  subtitle: {
+    color: '#cbd5e1',
+    fontSize: 14,
+    marginTop: 4,
+    lineHeight: 20,
+  },
+  timeButton: {
+  backgroundColor: 'rgba(30, 41, 59, 0.95)',
+  borderWidth: 1,
+  borderColor: '#334155',
+  borderRadius: 16,
+  paddingHorizontal: 16,
+  paddingVertical: 14,
+  marginBottom: 12,
+  flexDirection: 'row',
+  alignItems: 'center',
+  gap: 10,
+},
+timeButtonText: {
+  color: 'white',
+  fontSize: 16,
+  fontWeight: '700',
+},
+timePlaceholder: {
+  color: '#94a3b8',
+  fontWeight: '500',
+},
+  aiCard: {
+    backgroundColor: 'rgba(15, 23, 42, 0.72)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.14)',
+    borderRadius: 26,
+    padding: 18,
+    marginBottom: 18,
+  },
+  aiHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginBottom: 18,
+  },
+  aiTitle: {
+    color: 'white',
+    fontSize: 18,
+    fontWeight: '900',
+  },
+  aiSubtitle: {
+    color: '#cbd5e1',
+    fontSize: 13,
+    marginTop: 3,
+    lineHeight: 18,
+  },
+  aiButton: {
+    height: 54,
+    borderRadius: 18,
+    backgroundColor: '#7c3aed',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    marginBottom: 12,
+  },
+  aiButtonText: {
+    color: 'white',
+    fontWeight: '900',
+    fontSize: 16,
+  },
+  secondaryButton: {
+    height: 54,
+    borderRadius: 18,
+    backgroundColor: 'rgba(51, 65, 85, 0.95)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  secondaryButtonText: {
+    color: 'white',
     fontWeight: '800',
-    marginBottom: 24,
+    fontSize: 16,
+  },
+  previewImage: {
+    width: '100%',
+    height: 210,
+    borderRadius: 22,
+    marginBottom: 16,
+    backgroundColor: '#1e293b',
+  },
+  confidenceBox: {
+    backgroundColor: 'rgba(34, 197, 94, 0.16)',
+    borderWidth: 1,
+    borderColor: 'rgba(34, 197, 94, 0.35)',
+    borderRadius: 16,
+    padding: 12,
+    marginBottom: 16,
+  },
+  confidenceText: {
+    color: '#bbf7d0',
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  ingredientsBox: {
+    backgroundColor: 'rgba(15, 23, 42, 0.72)',
+    borderRadius: 20,
+    padding: 16,
+    marginBottom: 18,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.14)',
+  },
+  ingredientsTitle: {
+    color: 'white',
+    fontWeight: '900',
+    fontSize: 17,
+    marginBottom: 10,
+  },
+  ingredientText: {
+    color: '#cbd5e1',
+    fontSize: 15,
+    marginBottom: 5,
+  },
+  formCard: {
+    backgroundColor: 'rgba(15, 23, 42, 0.72)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.14)',
+    borderRadius: 26,
+    padding: 18,
+  },
+  sectionTitle: {
+    color: 'white',
+    fontSize: 20,
+    fontWeight: '900',
+    marginBottom: 16,
   },
   input: {
-    backgroundColor: '#1e293b',
+    backgroundColor: 'rgba(30, 41, 59, 0.95)',
     borderWidth: 1,
     borderColor: '#334155',
     color: 'white',
-    borderRadius: 14,
-    padding: 14,
+    borderRadius: 16,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
     fontSize: 16,
     marginBottom: 12,
+  },
+  row: {
+    flexDirection: 'row',
+    gap: 12,
+  },
+  rowInput: {
+    flex: 1,
   },
   textArea: {
     minHeight: 110,
     textAlignVertical: 'top',
   },
-  button: {
+  saveButton: {
     backgroundColor: '#22c55e',
-    padding: 16,
-    borderRadius: 16,
+    height: 56,
+    borderRadius: 18,
     alignItems: 'center',
-    marginTop: 10,
+    justifyContent: 'center',
+    marginTop: 8,
   },
-  buttonText: {
+  saveButtonText: {
     color: 'white',
-    fontWeight: '800',
+    fontWeight: '900',
     fontSize: 17,
   },
-  secondaryButton: {
-  backgroundColor: '#334155',
-  padding: 16,
-  borderRadius: 16,
-  alignItems: 'center',
-  marginBottom: 16,
-},
-secondaryButtonText: {
-  color: 'white',
-  fontWeight: '800',
-  fontSize: 16,
-},
-  aiButton: {
-  backgroundColor: '#7c3aed',
-  padding: 16,
-  borderRadius: 16,
-  alignItems: 'center',
-  marginBottom: 16,
-},
-aiButtonText: {
-  color: 'white',
-  fontWeight: '800',
-  fontSize: 16,
-},
-previewImage: {
-  width: '100%',
-  height: 200,
-  borderRadius: 16,
-  marginBottom: 16,
-  backgroundColor: '#1e293b',
-},
-confidenceText: {
-  color: '#cbd5e1',
-  marginBottom: 16,
-  fontSize: 14,
-}
+  disabledButton: {
+    opacity: 0.65,
+  },
 })

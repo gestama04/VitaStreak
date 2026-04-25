@@ -7,14 +7,23 @@ import {
   FlatList,
   ActivityIndicator,
   Image,
+  StatusBar,
 } from 'react-native'
-import { useFocusEffect, useRouter } from 'expo-router'
+import { Stack, useFocusEffect, useRouter } from 'expo-router'
+import { LinearGradient } from 'expo-linear-gradient'
 import { Ionicons } from '@expo/vector-icons'
-import { getSupplements } from '../services/supplements/supplement-service'
+
+import {
+  deleteSupplement,
+  getSupplements,
+} from '../services/supplements/supplement-service'
 import { Supplement } from '../types/supplements/supplement'
+import useCustomAlert from '../hooks/useCustomAlert'
 
 export default function SupplementsScreen() {
   const router = useRouter()
+  const { showAlert, AlertComponent } = useCustomAlert()
+
   const [supplements, setSupplements] = useState<Supplement[]>([])
   const [loading, setLoading] = useState(true)
 
@@ -25,6 +34,9 @@ export default function SupplementsScreen() {
       setSupplements(data)
     } catch (error) {
       console.error('Erro ao carregar suplementos:', error)
+      showAlert('Erro', 'Não foi possível carregar os suplementos.', [
+        { text: 'OK', onPress: () => {} },
+      ])
     } finally {
       setLoading(false)
     }
@@ -36,76 +48,223 @@ export default function SupplementsScreen() {
     }, [])
   )
 
+  const confirmDeleteSupplement = (item: Supplement) => {
+    if (!item.id) return
+
+    showAlert(
+      'Apagar suplemento',
+      `Tens a certeza que queres apagar "${item.name}"?`,
+      [
+        { text: 'Cancelar', onPress: () => {} },
+        {
+          text: 'Apagar',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await deleteSupplement(item.id!)
+
+              setSupplements((current) =>
+                current.filter((supplement) => supplement.id !== item.id)
+              )
+            } catch (error) {
+              console.error('Erro ao apagar suplemento:', error)
+              setTimeout(() => {
+  showAlert('Erro', 'Não foi possível apagar o suplemento.', [
+    { text: 'OK', onPress: () => {} },
+  ])
+}, 300)
+            }
+          },
+        },
+      ]
+    )
+  }
+
+  const openSupplementOptions = (item: Supplement) => {
+  showAlert(item.name, 'O que queres fazer?', [
+    { text: 'Cancelar', onPress: () => {} },
+    {
+      text: 'Editar',
+      onPress: () => {
+        router.push({
+          pathname: '/edit-supplement' as any,
+          params: { id: item.id },
+        })
+      },
+    },
+    {
+      text: 'Apagar',
+      style: 'destructive',
+      onPress: () => {
+        setTimeout(() => {
+          confirmDeleteSupplement(item)
+        }, 300)
+      },
+    },
+  ])
+}
+
   return (
-    <View style={styles.container}>
-      <View style={styles.header}>
-        <Text style={styles.title}>VitaStreak</Text>
+    <>
+      <Stack.Screen options={{ headerShown: false }} />
+      <StatusBar barStyle="light-content" backgroundColor="#0f172a" />
 
-        <TouchableOpacity
-          style={styles.addButton}
-          onPress={() => router.push('/add-supplement')}
-        >
-          <Ionicons name="add" size={26} color="white" />
-        </TouchableOpacity>
-      </View>
+      <LinearGradient
+        colors={['#0f172a', '#1e1b4b', '#312e81', '#155e75']}
+        style={styles.gradient}
+      >
+        <View style={styles.container}>
+          <View style={styles.header}>
+            <TouchableOpacity
+              style={styles.backButton}
+              onPress={() => router.back()}
+            >
+              <Ionicons name="arrow-back" size={22} color="white" />
+            </TouchableOpacity>
 
-      {loading ? (
-        <ActivityIndicator color="#22c55e" size="large" />
-      ) : supplements.length === 0 ? (
-        <View style={styles.empty}>
-          <Text style={styles.emptyTitle}>Sem suplementos ainda</Text>
-          <Text style={styles.emptyText}>
-            Adiciona a tua primeira vitamina por foto ou manualmente.
-          </Text>
-        </View>
-      ) : (
-        <FlatList
-          data={supplements}
-          keyExtractor={(item) => item.id ?? item.name}
-          contentContainerStyle={{ paddingBottom: 30 }}
-          renderItem={({ item }) => (
-            <View style={styles.card}>
-              {item.photo_url ? (
-                <Image source={{ uri: item.photo_url }} style={styles.image} />
-              ) : (
-                <View style={styles.imagePlaceholder}>
-                  <Ionicons name="nutrition-outline" size={28} color="#94a3b8" />
-                </View>
-              )}
-
-              <View style={{ flex: 1 }}>
-                <Text style={styles.name}>{item.name}</Text>
-                {!!item.brand && <Text style={styles.brand}>{item.brand}</Text>}
-                <Text style={styles.meta}>
-                  {item.dosage_amount ?? ''} {item.dosage_unit ?? ''}
-                  {item.reminder_time ? ` • ${item.reminder_time}` : ''}
-                </Text>
-              </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.title}>Suplementos</Text>
+              <Text style={styles.subtitle}>
+                Gere a tua lista, detalhes e horários.
+              </Text>
             </View>
+
+            <TouchableOpacity
+              style={styles.addButton}
+              onPress={() => router.push('/add-supplement' as any)}
+            >
+              <Ionicons name="add" size={26} color="white" />
+            </TouchableOpacity>
+          </View>
+
+          {loading ? (
+            <View style={styles.loadingBox}>
+              <ActivityIndicator color="#22c55e" size="large" />
+              <Text style={styles.loadingText}>A carregar suplementos...</Text>
+            </View>
+          ) : supplements.length === 0 ? (
+            <View style={styles.empty}>
+              <View style={styles.emptyIcon}>
+                <Ionicons name="nutrition-outline" size={42} color="#c4b5fd" />
+              </View>
+
+              <Text style={styles.emptyTitle}>Sem suplementos ainda</Text>
+              <Text style={styles.emptyText}>
+                Adiciona a tua primeira vitamina por foto, IA ou manualmente.
+              </Text>
+
+              <TouchableOpacity
+                style={styles.emptyButton}
+                onPress={() => router.push('/add-supplement' as any)}
+              >
+                <Ionicons name="add-circle-outline" size={22} color="white" />
+                <Text style={styles.emptyButtonText}>Adicionar suplemento</Text>
+              </TouchableOpacity>
+            </View>
+          ) : (
+            <FlatList
+              data={supplements}
+              keyExtractor={(item) => item.id ?? item.name}
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={{ paddingBottom: 36 }}
+              renderItem={({ item }) => {
+                const dosageText =
+                  item.dosage_amount && item.dosage_unit
+                    ? `${item.dosage_amount} ${item.dosage_unit}`
+                    : null
+
+                const timeText = item.reminder_time
+                  ? item.reminder_time.slice(0, 5)
+                  : null
+
+                const metaText = [dosageText, timeText]
+                  .filter(Boolean)
+                  .join(' • ')
+
+                return (
+                  <TouchableOpacity
+                    style={styles.card}
+                    activeOpacity={0.85}
+                    onPress={() =>
+                      router.push({
+                        pathname: '/supplement-details' as any,
+                        params: { id: item.id },
+                      })
+                    }
+                    onLongPress={() => openSupplementOptions(item)}
+                  >
+                    {item.photo_url ? (
+                      <Image source={{ uri: item.photo_url }} style={styles.image} />
+                    ) : (
+                      <View style={styles.imagePlaceholder}>
+                        <Ionicons
+                          name="nutrition-outline"
+                          size={30}
+                          color="#c4b5fd"
+                        />
+                      </View>
+                    )}
+
+                    <View style={styles.cardText}>
+                      <Text style={styles.name} numberOfLines={1}>
+                        {item.name}
+                      </Text>
+
+                      {!!item.brand && (
+                        <Text style={styles.brand} numberOfLines={1}>
+                          {item.brand}
+                        </Text>
+                      )}
+
+                      {!!metaText && <Text style={styles.meta}>{metaText}</Text>}
+                    </View>
+
+                    <Ionicons name="chevron-forward" size={22} color="#94a3b8" />
+                  </TouchableOpacity>
+                )
+              }}
+            />
           )}
-        />
-      )}
-    </View>
+
+          <AlertComponent />
+        </View>
+      </LinearGradient>
+    </>
   )
 }
 
 const styles = StyleSheet.create({
+  gradient: {
+    flex: 1,
+  },
   container: {
     flex: 1,
-    backgroundColor: '#0f172a',
     padding: 20,
-    paddingTop: 60,
+    paddingTop: 58,
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 24,
+    marginBottom: 26,
+    gap: 14,
+  },
+  backButton: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: 'rgba(255, 255, 255, 0.12)',
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   title: {
     color: 'white',
-    fontSize: 30,
-    fontWeight: '800',
+    fontSize: 32,
+    fontWeight: '900',
+  },
+  subtitle: {
+    color: '#cbd5e1',
+    fontSize: 14,
+    marginTop: 4,
   },
   addButton: {
     backgroundColor: '#22c55e',
@@ -115,26 +274,69 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
-  empty: {
+  loadingBox: {
     marginTop: 80,
     alignItems: 'center',
   },
+  loadingText: {
+    color: '#cbd5e1',
+    marginTop: 14,
+    fontSize: 15,
+    fontWeight: '600',
+  },
+  empty: {
+    marginTop: 70,
+    alignItems: 'center',
+    backgroundColor: 'rgba(15, 23, 42, 0.72)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.14)',
+    borderRadius: 26,
+    padding: 24,
+  },
+  emptyIcon: {
+    width: 76,
+    height: 76,
+    borderRadius: 38,
+    backgroundColor: 'rgba(124, 58, 237, 0.18)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 18,
+  },
   emptyTitle: {
     color: 'white',
-    fontSize: 22,
-    fontWeight: '700',
+    fontSize: 23,
+    fontWeight: '900',
     marginBottom: 8,
+    textAlign: 'center',
   },
   emptyText: {
-    color: '#94a3b8',
-    fontSize: 16,
+    color: '#cbd5e1',
+    fontSize: 15,
     textAlign: 'center',
+    lineHeight: 21,
+    marginBottom: 20,
+  },
+  emptyButton: {
+    backgroundColor: '#22c55e',
+    borderRadius: 18,
+    paddingHorizontal: 18,
+    paddingVertical: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  emptyButtonText: {
+    color: 'white',
+    fontWeight: '900',
+    fontSize: 15,
   },
   card: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#1e293b',
-    borderRadius: 18,
+    backgroundColor: 'rgba(15, 23, 42, 0.72)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.12)',
+    borderRadius: 22,
     padding: 14,
     marginBottom: 14,
     gap: 14,
@@ -142,28 +344,34 @@ const styles = StyleSheet.create({
   image: {
     width: 64,
     height: 64,
-    borderRadius: 14,
+    borderRadius: 18,
     backgroundColor: '#334155',
   },
   imagePlaceholder: {
     width: 64,
     height: 64,
-    borderRadius: 14,
-    backgroundColor: '#334155',
+    borderRadius: 18,
+    backgroundColor: 'rgba(124, 58, 237, 0.16)',
     justifyContent: 'center',
     alignItems: 'center',
   },
+  cardText: {
+    flex: 1,
+  },
   name: {
     color: 'white',
-    fontSize: 17,
-    fontWeight: '700',
+    fontSize: 18,
+    fontWeight: '900',
   },
   brand: {
     color: '#cbd5e1',
-    marginTop: 2,
+    marginTop: 3,
+    fontSize: 14,
+    fontWeight: '600',
   },
   meta: {
     color: '#94a3b8',
-    marginTop: 4,
+    marginTop: 5,
+    fontSize: 14,
   },
 })
