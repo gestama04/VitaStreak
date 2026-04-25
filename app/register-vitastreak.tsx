@@ -132,10 +132,10 @@ export default function RegisterScreen() {
       })
 
       showAlert(
-        'Conta criada',
-        'Conta criada com sucesso! Já podes iniciar sessão.',
-        [{ text: 'OK', onPress: () => router.replace('/login-vitastreak' as any) }]
-      )
+  'Conta criada',
+  'Enviámos um email de confirmação. Confirma o email antes de iniciar sessão.',
+  [{ text: 'OK', onPress: () => router.replace('/login-vitastreak' as any) }]
+)
     } catch (error: any) {
       console.error('Erro de registo:', error)
 
