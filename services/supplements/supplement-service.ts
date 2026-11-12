@@ -115,25 +115,27 @@ function getReminderTimes(supplement: Supplement) {
 
 function isSupplementScheduledForDate(supplement: Supplement, date: Date) {
   const frequency = supplement.frequency_type ?? 'daily'
-  const dayOfWeek = date.getDay()
+  const startDateString = supplement.start_date
+  let diffDays = 0
+
+  if (startDateString) {
+    const startDate = new Date(`${startDateString}T00:00:00`)
+    const currentDate = new Date(`${getDateString(date)}T00:00:00`)
+
+    diffDays = Math.floor(
+      (currentDate.getTime() - startDate.getTime()) / (1000 * 60 * 60 * 24)
+    )
+
+    if (diffDays < 0) return false
+  }
 
   if (frequency === 'daily') return true
 
   if (frequency === 'specific_days') {
     return Array.isArray(supplement.days_of_week)
-      ? supplement.days_of_week.includes(dayOfWeek)
+      ? supplement.days_of_week.includes(date.getDay())
       : false
   }
-
-  const startDateString = supplement.start_date ?? getDateString()
-  const startDate = new Date(`${startDateString}T00:00:00`)
-  const currentDate = new Date(`${getDateString(date)}T00:00:00`)
-
-  const diffDays = Math.floor(
-    (currentDate.getTime() - startDate.getTime()) / (1000 * 60 * 60 * 24)
-  )
-
-  if (diffDays < 0) return false
 
   if (frequency === 'every_other_day') {
     return diffDays % 2 === 0

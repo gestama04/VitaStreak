@@ -18,6 +18,7 @@ const GEMINI_MODELS = [
   'gemini-3.5-flash-lite',
   'gemini-3.8-flash',
 ]
+const MODEL_TIMEOUT_MS = 12_000
 
 function jsonResponse(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -33,16 +34,31 @@ async function generateWithFallback(parts: GeminiContentPart[]) {
   let lastError: unknown = null
 
   for (const modelName of GEMINI_MODELS) {
+    const startedAt = Date.now()
     try {
       console.log('Trying Gemini model:', modelName)
 
       const model = genAI.getGenerativeModel({
         model: modelName,
+        generationConfig: {
+          responseMimeType: 'application/json',
+        },
       })
 
-      const result = await model.generateContent(parts)
+      const result = await Promise.race([
+        model.generateContent(parts),
+        new Promise<never>((_, reject) =>
+          setTimeout(
+            () => reject(new Error(`Gemini timeout after ${MODEL_TIMEOUT_MS}ms`)),
+            MODEL_TIMEOUT_MS
+          )
+        ),
+      ])
 
-      console.log('Gemini model succeeded:', modelName)
+      console.log('Gemini model succeeded:', {
+        model: modelName,
+        durationMs: Date.now() - startedAt,
+      })
 
       return result
     } catch (error) {
@@ -92,7 +108,15 @@ Deno.serve(async (req: Request) => {
     })
   }
 
+  if (req.method !== 'POST') {
+    return jsonResponse({ error: 'Method not allowed' }, 405)
+  }
+
   try {
+    if (!Deno.env.get('GEMINI_API_KEY')) {
+      return jsonResponse({ error: 'Missing GEMINI_API_KEY' }, 500)
+    }
+
     const { supplements, language } = await req.json()
 
 const responseLanguage =
@@ -105,7 +129,7 @@ const disclaimer =
     ? 'Informação geral. Não substitui aconselhamento médico. Segue sempre a recomendação do teu profissional de saúde.'
     : 'General information only. This does not replace medical advice. Always follow the guidance of your healthcare professional.'
 
-    if (!Array.isArray(supplements)) {
+    if (!Array.isArray(supplements) || supplements.length === 0) {
       return jsonResponse({ error: 'supplements inválido' }, 400)
     }
 

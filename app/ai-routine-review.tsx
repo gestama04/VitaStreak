@@ -131,7 +131,7 @@ export default function AIRoutineReviewScreen() {
       setQuestion('')
 
       let activeSupplements = supplements
-      let currentReview = review
+      const currentReview = review
 
       if (activeSupplements.length === 0) {
         activeSupplements = await loadActiveSupplements()
@@ -145,11 +145,6 @@ export default function AIRoutineReviewScreen() {
           [{ text: 'OK', onPress: () => {} }]
         )
         return
-      }
-
-      if (!currentReview) {
-        currentReview = await reviewSupplementRoutine(activeSupplements)
-        setReview(currentReview)
       }
 
       const userMessage: AIRoutineChatMessage = {

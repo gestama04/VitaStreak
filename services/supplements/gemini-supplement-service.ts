@@ -1,43 +1,34 @@
 import { supabase } from '../../supabase-config'
 import { SupplementAnalysisResult } from '../../types/supplements/supplement'
 import { i18n } from '@/i18n'
+import { withTimeout } from '../../utils/withTimeout'
 
 export async function analyzeSupplementLabel(
   imageBase64: string
 ): Promise<SupplementAnalysisResult> {
-  try {
-    const { data, error } = await supabase.functions.invoke(
-      'analyze-supplement-label',
-      {
-        body: {
-  imageBase64,
-  language: i18n.locale === 'pt' ? 'pt' : 'en',
-},
-      }
-    )
-
-    if (error) throw error
-
-    return data as SupplementAnalysisResult
-  } catch (error) {
-    console.error('Erro ao analisar suplemento:', error)
-
-    return {
-      name: null,
-      brand: null,
-      mainIngredient: null,
-      dosageAmount: null,
-      dosageUnit: null,
-      servingSize: null,
-      containerQuantity: null,
-      instructionsFromLabel: null,
-      confidence: 0,
-      activeIngredients: [],
-      aiInsights: {
-        summary: null,
-        benefits: [],
-        cautions: [],
-      },
-    }
+  if (!imageBase64.trim()) {
+    throw new Error('Imagem em falta')
   }
+
+  const { data, error } = await withTimeout(
+    supabase.functions.invoke('analyze-supplement-label', {
+      body: {
+        imageBase64,
+        language: i18n.locale === 'pt' ? 'pt' : 'en',
+      },
+    }),
+    45000,
+    'A análise da imagem demorou demasiado tempo'
+  )
+
+  if (error) {
+    console.error('Erro ao analisar suplemento:', error)
+    throw error
+  }
+
+  if (!data || typeof data !== 'object') {
+    throw new Error('A análise da imagem devolveu uma resposta inválida')
+  }
+
+  return data as SupplementAnalysisResult
 }

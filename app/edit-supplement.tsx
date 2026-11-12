@@ -17,8 +17,6 @@ import { Stack, useLocalSearchParams, useRouter } from 'expo-router'
 import { LinearGradient } from 'expo-linear-gradient'
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons'
 import * as ImagePicker from 'expo-image-picker'
-import * as FileSystem from 'expo-file-system/legacy'
-import { manipulateAsync, SaveFormat } from 'expo-image-manipulator'
 
 import {
   getSupplementById,
@@ -28,6 +26,7 @@ import { analyzeSupplementLabel } from '../services/supplements/gemini-supplemen
 import { getSupplementSuggestion } from '../services/supplements/supplement-suggestions'
 import useCustomAlert from '../hooks/useCustomAlert'
 import { t } from '@/i18n'
+import { prepareAIImage } from '../utils/prepare-ai-image'
 
 function getLocalDateString(date = new Date()) {
   const year = date.getFullYear()
@@ -171,15 +170,7 @@ setIntervalDays(String(supplement.interval_days ?? 2))
     try {
       setAnalyzing(true)
 
-      const manipResult = await manipulateAsync(
-        uri,
-        [{ resize: { width: 1200 } }],
-        { compress: 0.9, format: SaveFormat.JPEG }
-      )
-
-      const base64 = await FileSystem.readAsStringAsync(manipResult.uri, {
-        encoding: 'base64',
-      })
+      const base64 = await prepareAIImage(uri)
 
       setPhotoBase64(base64)
       setPhotoUrl(null)

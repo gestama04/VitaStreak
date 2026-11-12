@@ -2,6 +2,7 @@ import { i18n, t } from '@/i18n'
 import { supabase } from '../../supabase-config'
 import { Supplement } from '../../types/supplements/supplement'
 import { AIRoutineReview } from './ai-routine-review-service'
+import { withTimeout } from '../../utils/withTimeout'
 
 export type AIRoutineChatMessage = {
   role: 'user' | 'assistant'
@@ -41,9 +42,8 @@ export async function askVitaStreakAI(input: {
       content: message.content.slice(0, 1200),
     }))
 
-  const { data, error } = await supabase.functions.invoke(
-    'chat-supplement-routine',
-    {
+  const { data, error } = await withTimeout(
+    supabase.functions.invoke('chat-supplement-routine', {
       body: {
         supplements: input.supplements.map(compactSupplement),
         review: input.review,
@@ -51,7 +51,9 @@ export async function askVitaStreakAI(input: {
         question: question.slice(0, 600),
         language: i18n.locale === 'pt' ? 'pt' : 'en',
       },
-    }
+    }),
+    45000,
+    'A resposta da IA demorou demasiado tempo'
   )
 
   if (error) throw error
