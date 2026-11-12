@@ -2,7 +2,7 @@ export default {
   expo: {
     name: 'VitaStreak',
     slug: 'vitastreak',
-    version: '1.1.1',
+    version: '1.1.2',
     orientation: 'portrait',
     icon: './assets/images/icon.png',
     scheme: 'vitastreak',
@@ -14,7 +14,7 @@ export default {
     },
 
     android: {
-      versionCode: 11,
+      versionCode: 12,
       adaptiveIcon: {
         foregroundImage: './assets/images/adaptive-icon.png',
         backgroundColor: '#0f172a',
